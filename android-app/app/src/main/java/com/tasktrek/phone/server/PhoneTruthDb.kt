@@ -126,7 +126,9 @@ fun pullSince(db: SQLiteDatabase, user: String, since: Long): List<SyncChange> =
 
 private fun pullSinceDb(db: SQLiteDatabase, user: String, since: Long): List<SyncChange> {
     val out = ArrayList<SyncChange>()
-    for (t in listOf("Task", "Subtask", "Project", "Tag", "Reminder", "FocusTask")) {
+    // FocusTask has a composite PK (no id column) and isn't part of pull in the Rust
+    // reference (pull_changes_tx covers Task/Subtask/Project/Tag/Reminder/Attachment).
+    for (t in listOf("Task", "Subtask", "Project", "Tag", "Reminder")) {
         // Явный json_object: на Android нет json(*), но есть json_object().
         val pairs = if (t == "Task") {
             "json_object('id', id, 'user_id', user_id, 'title', title, 'status', status, 'priority', priority, 'created_at', created_at, 'updated_at', updated_at, 'deleted_at', deleted_at, 'version', version)"
@@ -134,7 +136,10 @@ private fun pullSinceDb(db: SQLiteDatabase, user: String, since: Long): List<Syn
             "json_object('id', id, 'updated_at', updated_at, 'deleted_at', deleted_at, 'version', version)"
         }
         db.rawQuery("SELECT id, version, updated_at, deleted_at, $pairs FROM \"$t\" WHERE user_id=?1 AND updated_at > ?2", arrayOf(user, since.toString())).use { c: Cursor ->
-            while (c.moveToNext()) out.add(SyncChange(entityOf(t), c.getString(0), if (!c.isNull(3)) Action.Delete else Action.Upsert, c.getLong(1), c.getString(4), "", c.getLong(2)))
+            // client_uuid обязан быть валидным UUID: Rust десериализует его в Uuid,
+            // пустая строка ломает ответ ("error decoding response body").
+            val nilUuid = "00000000-0000-0000-0000-000000000000"
+            while (c.moveToNext()) out.add(SyncChange(entityOf(t), c.getString(0), if (!c.isNull(3)) Action.Delete else Action.Upsert, c.getLong(1), c.getString(4), nilUuid, c.getLong(2)))
         }
     }
     return out

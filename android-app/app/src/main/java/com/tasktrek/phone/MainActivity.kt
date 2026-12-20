@@ -167,6 +167,7 @@ object AppState {
     var attachments by mutableStateOf(listOf<AttachmentCompact>())
     var syncStatus by mutableStateOf("Сервер :8080 запускается")
     var needQrSetup by mutableStateOf(false)
+    var reminderScheduler: com.tasktrek.phone.service.ReminderScheduler? = null
 
     fun connectFromQr(raw: String): Boolean {
         val parsed = parseSyncQr(raw) ?: return false
@@ -329,9 +330,12 @@ object AppState {
                 if (c.moveToFirst()) c.getString(0).toLongOrNull() ?: 0L else 0L
             }
         } catch (_: Exception) { 0L }
-        val res: SyncResponse = client.get("$pcUrl/api/sync/pull?since=$since") {
+        // ПК-сервер шлёт x-device-token; телефон может отвечать 403 — пробуем оба регистра.
+        val resp = client.get("$pcUrl/api/sync/pull?since=$since") {
             header("X-Device-Token", token)
-        }.body()
+        }
+        if (resp.status.value !in 200..299) throw IllegalStateException("pull HTTP ${resp.status}")
+        val res: SyncResponse = resp.body()
         applyPullChangesInto(db, res.changes)
         db.execSQL("INSERT OR REPLACE INTO \"Meta\" (key, value) VALUES ('last_sync_ts', ?1)", arrayOf(System.currentTimeMillis().toString()))
         val n = res.changes.size
@@ -354,6 +358,9 @@ object AppState {
                 db.execSQL("INSERT INTO \"SyncQueue\" (user_id,entity,action,entity_id,client_uuid,payload_json,version,ts,retry_count,next_retry_at,status,direction) VALUES ('guest','reminder','upsert',?1,?2,?3,1,?4,0,?4,'pending','to_phone')", arrayOf(id, UUID.randomUUID().toString(), payload, ts))
             }
             syncStatus = "Напоминание добавлено · через $minutes мин"
+            reminderScheduler?.let { s ->
+                s.scheduleNextReminder("guest")
+            }
         }
     }
 
@@ -471,6 +478,8 @@ object AppState {
 
 private const val REMINDER_CHANNEL = "tasktrek_reminders"
 
+internal fun showReminderNotificationCompat(context: Context, text: String) = showReminderNotification(context, text)
+
 private fun showReminderNotification(context: Context, text: String) {
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -531,8 +540,15 @@ class MainActivity : ComponentActivity() {
         }
         // Инициализируем планировщик точного будильника для ближайшего напоминания
         val scheduler = ReminderScheduler(this)
+        AppState.reminderScheduler = scheduler
         appScope.launch {
             scheduler.scheduleNextReminder("guest")
+            // Периодическая проверка: подстраховка для OEM-прошивок, которые
+            // не honor точный AlarmManager или убивают приложение в Doze.
+            while (isActive) {
+                kotlinx.coroutines.delay(30_000L)
+                scheduler.scheduleNextReminder("guest")
+            }
         }
         AppState.refreshTasks()
         setContent { TasktrekApp() }

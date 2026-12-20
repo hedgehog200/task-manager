@@ -4,85 +4,90 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
-import androidx.core.app.AlarmManagerCompat
-import com.tasktrek.phone.data.ReminderRepository
-import com.tasktrek.phone.data.ReminderEntity
-import java.util.*
+import android.database.sqlite.SQLiteDatabase
+import com.tasktrek.phone.AppState
+import com.tasktrek.phone.showReminderNotificationCompat
+import com.tasktrek.phone.server.dueRemindersMail
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Планировщик напоминаний.
- * Оптимизация: запрашивает только ближайшее событие из БД и ставит будильник ровно на него.
- * Если напоминаний нет — ничего не планирует (экономия батареи).
+ *
+ * Читает ту же БД-истину (`tasktrek_phone_truth.db`, через AppState.truth), что и
+ * `AppState.addReminder` — раньше он читал отдельную Room-БД `tasktrek-reminders.db`,
+ * поэтому добавленные напоминания никогда не попадали в будильник.
+ *
+ * Ставит точный будильник только на ближайшее событие (экономия батареи) и
+ * дополнительно раз в 30 с проверяет «просроченные» — на случай, если OEM
+ * (TECNO/HiOS и др.) не дал точный AlarmManager или приложение было убито.
  */
 class ReminderScheduler(private val context: Context) {
 
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-    private val repository = ReminderRepository.getInstance(context)
 
-    /**
-     * Находит ближайшее напоминание и ставит точный будильник.
-     * Вызывается при старте приложения, после синхронизации и после изменения напоминаний.
-     */
-    suspend fun scheduleNextReminder(userId: String) {
-        val next = repository.findNextReminder(userId) ?: run {
-            cancelAll()
-            return
-        }
+    private data class Next(val id: String, val taskId: String, val title: String, val remindAt: Long)
 
+    /** Ближайшее активное напоминание из той же truth-БД, куда пишет addReminder. */
+    private fun nextReminder(db: SQLiteDatabase): Next? {
         val now = System.currentTimeMillis()
-        if (next.remindAt <= now) {
-            // Пропущенное напоминание — обработаем его отдельно (показ уведомления)
-            return
+        return db.rawQuery(
+            "SELECT r.id, r.task_id, r.remind_at, t.title FROM \"Reminder\" r " +
+                "JOIN \"Task\" t ON t.id = r.task_id " +
+                "WHERE r.user_id='guest' AND r.is_sent=0 AND r.deleted_at IS NULL " +
+                "AND t.deleted_at IS NULL AND r.remind_at > ?1 " +
+                "ORDER BY r.remind_at ASC LIMIT 1",
+            arrayOf(now.toString()),
+        ).use { c ->
+            if (c.moveToFirst()) Next(c.getString(0), c.getString(1), c.getString(2), c.getLong(3)) else null
         }
+    }
+
+    /** Показать все уже наступившие напоминания (и снять флаг is_sent). */
+    private fun fireDue(db: SQLiteDatabase) {
+        val now = System.currentTimeMillis()
+        for ((rid, title, _) in dueRemindersMail(db, "guest", now)) {
+            showReminderNotificationCompat(context, title)
+            db.execSQL("UPDATE \"Reminder\" SET is_sent=1, updated_at=?1 WHERE id=?2", arrayOf(now.toString(), rid))
+        }
+    }
+
+    suspend fun scheduleNextReminder(userId: String) = withContext(Dispatchers.IO) {
+        val db = AppState.truth ?: return@withContext
+        fireDue(db)
+        val next = nextReminder(db) ?: run { cancelAll(); return@withContext }
 
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             action = "TASKTREK_REMINDER_TRIGGER"
             putExtra("reminder_id", next.id)
             putExtra("task_id", next.taskId)
             putExtra("title", next.title)
-            putExtra("body", next.body ?: "")
+            putExtra("body", "")
         }
-
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             next.id.hashCode(),
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-
-        // Используем setExactAndAllowWhileIdle для точного срабатывания даже в режиме Doze
-        AlarmManagerCompat.setExactAndAllowWhileIdle(
-            alarmManager,
-            AlarmManager.RTC_WAKEUP,
-            next.remindAt,
-            pendingIntent
-        )
+        try {
+            androidx.core.app.AlarmManagerCompat.setExactAndAllowWhileIdle(
+                alarmManager, AlarmManager.RTC_WAKEUP, next.remindAt, pendingIntent,
+            )
+        } catch (e: Exception) {
+            android.util.Log.w("ReminderScheduler", "setExact failed: ${e.message}")
+        }
     }
 
-    /**
-     * Отменяет все установленные будильники напоминаний.
-     * Вызывается при удалении напоминания или очистке данных.
-     */
     fun cancelAll() {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             action = "TASKTREK_REMINDER_TRIGGER"
         }
         val pendingIntent = PendingIntent.getBroadcast(
-            context,
-            0, // Общий код для отмены всех (или нужно отменять по конкретным ID)
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         alarmManager.cancel(pendingIntent)
     }
 
-    /**
-     * Вызывается при загрузке системы или пробуждении устройства.
-     * Восстанавливает будильники для всех активных напоминаний пользователя.
-     */
-    suspend fun rescheduleAll(userId: String) {
-        // Для оптимизации: восстанавливаем только ближайшее, остальные будут обработаны по цепочке
-        scheduleNextReminder(userId)
-    }
+    suspend fun rescheduleAll(userId: String) = scheduleNextReminder(userId)
 }
