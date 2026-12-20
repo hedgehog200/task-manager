@@ -464,7 +464,13 @@ fn apply_entity_change(
     match change.action {
         Action::Upsert => {
             let id = change.entity_id.to_string();
-            let obj = change.payload.as_object().ok_or(ApplyError::BadPayload)?;
+            // Телефон (kotlinx) шлёт payload как JSON-строку, Rust-эталон — как объект.
+            // Принимаем оба: строку распарсим, чтобы replies при push оставались строкой.
+            let payload: serde_json::Value = match &change.payload {
+                serde_json::Value::String(s) => serde_json::from_str(s).unwrap_or(serde_json::Value::Null),
+                other => other.clone(),
+            };
+            let obj = payload.as_object().ok_or(ApplyError::BadPayload)?;
             if obj.is_empty() {
                 return Ok(());
             }

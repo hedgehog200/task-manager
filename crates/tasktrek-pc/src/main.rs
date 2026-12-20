@@ -174,6 +174,10 @@ enum Message {
     None,
     Screen(Screen),
     NewTitle(String),
+    NewPriority(String),
+    CyclePriority,
+    CycleProject,
+    NewProjectId(Option<String>),
     Query(String),
     NewProject(String),
     ServerUrl(String),
@@ -199,6 +203,8 @@ struct App {
     projects: Vec<(String, String, i64)>,
     attachments: Vec<backend::AttachmentRow>,
     new_title: String,
+    new_priority: String,
+    new_project_id: Option<String>,
     query: String,
     new_project: String,
     status: String,
@@ -301,6 +307,8 @@ fn boot() -> (App, Task<Message>) {
         pc_url,
         qr_url,
         new_title: String::new(),
+        new_priority: "medium".into(),
+        new_project_id: None,
         query: String::new(),
         new_project: String::new(),
         status: "Готов к синхронизации".into(),
@@ -328,6 +336,23 @@ fn update(app: &mut App, msg: Message) -> Task<Message> {
         Message::None | Message::Tick => {}
         Message::Screen(s) => app.screen = s,
         Message::NewTitle(v) => app.new_title = v,
+        Message::NewPriority(v) => app.new_priority = v,
+        Message::CyclePriority => {
+            app.new_priority = match app.new_priority.as_str() {
+                "low" => "medium".into(),
+                "medium" => "high".into(),
+                "high" => "critical".into(),
+                _ => "low".into(),
+            };
+        }
+        Message::CycleProject => {
+            let ids: Vec<Option<String>> = std::iter::once(None)
+                .chain(app.projects.iter().map(|(id, _, _)| Some(id.clone())))
+                .collect();
+            let cur = ids.iter().position(|p| p == &app.new_project_id).unwrap_or(0);
+            app.new_project_id = ids[(cur + 1) % ids.len()].clone();
+        }
+        Message::NewProjectId(v) => app.new_project_id = v,
         Message::Query(v) => app.query = v,
         Message::NewProject(v) => app.new_project = v,
         Message::ServerUrl(v) => app.pc_url = v,
@@ -335,7 +360,9 @@ fn update(app: &mut App, msg: Message) -> Task<Message> {
             let title = app.new_title.trim().to_string();
             if !title.is_empty() {
                 let mut db = backend::open(&app.cache_path);
-                backend::add_task(&mut db, &title, "medium", 0);
+                let prio = app.new_priority.clone();
+                let pid = app.new_project_id.clone();
+                backend::add_task_in(&mut db, &title, &prio, 0, pid.as_deref());
                 app.new_title.clear();
                 refresh(app);
                 app.status = format!("В очереди: {} · задача добавлена", backend::pending(&db));
@@ -702,6 +729,19 @@ fn view(app: &App) -> E<'_> {
             .style(input_style)
             .padding(11.0)
             .size(13.0),
+        button(t(&format!("★ {}", app.new_priority), 11.0, AMBER))
+            .on_press(Message::CyclePriority)
+            .padding([11.0, 10.0])
+            .style(btn_ghost),
+        button(t(&{
+            let name = app.new_project_id.as_ref()
+                .and_then(|id| app.projects.iter().find(|(i, _, _)| i == id).map(|(_, n, _)| n.clone()))
+                .unwrap_or_else(|| "Без проекта".into());
+            format!("📁 {name}")
+        }, 11.0, BLUE))
+            .on_press(Message::CycleProject)
+            .padding([11.0, 10.0])
+            .style(btn_ghost),
         button(row![ic(I_PLUS, 12.0, INK), t("Добавить", 12.0, INK)].spacing(8.0))
             .on_press(Message::AddTask)
             .padding([11.0, 16.0])

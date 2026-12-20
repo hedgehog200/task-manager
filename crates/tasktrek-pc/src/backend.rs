@@ -61,9 +61,14 @@ pub fn load_projects(db: &Connection) -> Vec<(String,String,i64)> {
 pub fn pending(db: &Connection) -> i64 { db.query_row("SELECT count(*) FROM \"SyncQueue\" WHERE user_id='guest' AND direction='to_phone' AND status='pending'", [], |r| r.get(0)).unwrap_or(0) }
 
 pub fn add_task(db: &mut Connection, title: &str, priority: &str, due: i64) {
+    add_task_in(db, title, priority, due, None);
+}
+
+pub fn add_task_in(db: &mut Connection, title: &str, priority: &str, due: i64, project_id: Option<&str>) {
+    let prio = if matches!(priority, "low" | "medium" | "high" | "critical") { priority } else { "medium" };
     let id=Uuid::new_v4(); let ts=now_ms(); let tx=db.transaction().unwrap();
-    tx.execute("INSERT INTO \"Task\" (id,user_id,title,status,priority,due_date,created_at,updated_at,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,1)",
-        params![id.to_string(),"guest",title,"todo",priority,if due>0 {Some(due)} else {None},ts,ts]).unwrap();
+    tx.execute("INSERT INTO \"Task\" (id,user_id,title,status,priority,project_id,due_date,created_at,updated_at,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8,1)",
+        params![id.to_string(),"guest",title,"todo",prio,project_id,if due>0 {Some(due)} else {None},ts]).unwrap();
     enqueue_entity_change(&tx,"guest",EntityKind::Task,id,Action::Upsert,1,SyncDirection::ToPhone).unwrap(); tx.commit().unwrap();
 }
 

@@ -91,7 +91,7 @@ fun SQLiteDatabase.applyPush(user: String, req: PushRequest): PushResult {
             if (already == 1) { ack.add(ch.clientUuid); continue }
             val curVer = oneText(this, "SELECT version FROM \"${entityTable(ch.entity)}\" WHERE id=?1", ch.entityId)?.toLongOrNull()
             if (curVer != null && ch.version < curVer) {
-                conflicts.add(Triple(ch.entity, ch.entityId, ch.payload ?: "{}"))
+                conflicts.add(Triple(ch.entity, ch.entityId, ch.payloadString() ?: "{}"))
                 ack.add(ch.clientUuid)
                 continue
             }
@@ -99,17 +99,28 @@ fun SQLiteDatabase.applyPush(user: String, req: PushRequest): PushResult {
                 val ts = nowMs()
                 execSQL("UPDATE \"${entityTable(ch.entity)}\" SET deleted_at=?1, updated_at=?1 WHERE id=?2", arrayOf(ts, ch.entityId))
             } else if (ch.entity.equals("project", ignoreCase = true)) {
-                execSQL("INSERT OR REPLACE INTO \"Project\" (id, user_id, name, color, icon, \"order\", created_at, updated_at, version) VALUES (?1,?2,?3,?4,?5,0,?6,?6,?7)", arrayOf(ch.entityId, user, payloadOf(ch.payload, "name"), "#00BFA5", "folder", nowMs(), ch.version))
+                execSQL("INSERT OR REPLACE INTO \"Project\" (id, user_id, name, color, icon, \"order\", created_at, updated_at, version) VALUES (?1,?2,?3,?4,?5,0,?6,?6,?7)", arrayOf(ch.entityId, user, payloadOf(ch.payloadString(), "name"), "#00BFA5", "folder", nowMs(), ch.version))
             } else if (ch.entity.equals("attachment", ignoreCase = true)) {
                 val ts = nowMs()
                 execSQL("INSERT OR REPLACE INTO \"Attachment\" (id,task_id,user_id,kind,name,path,created_at,updated_at,version) VALUES (?1,?2,?3,?4,?5,?6,?7,?7,?8)",
-                    arrayOf(ch.entityId, payloadOf(ch.payload, "task_id"), user,
-                        payloadOf(ch.payload, "kind").ifBlank { "file" }, payloadOf(ch.payload, "name"),
-                        payloadOf(ch.payload, "path"), ts, ch.version))
+                    arrayOf(ch.entityId, payloadOf(ch.payloadString(), "task_id"), user,
+                        payloadOf(ch.payloadString(), "kind").ifBlank { "file" }, payloadOf(ch.payloadString(), "name"),
+                        payloadOf(ch.payloadString(), "path"), ts, ch.version))
             } else {
-                execSQL("INSERT OR REPLACE INTO \"${entityTable(ch.entity)}\" (id, user_id, title, status, priority, updated_at, version) VALUES (?1,?2,?3,?4,?5,?6,?7)", arrayOf(ch.entityId, user, payloadOf(ch.payload, "title"), payloadOf(ch.payload, "status"), payloadOf(ch.payload, "priority"), nowMs(), ch.version))
+                val ts = nowMs()
+                // created_at NOT NULL в ddl.sql; status ограничен CHECK-ом.
+                val rawStatus = payloadOf(ch.payloadString(), "status")
+                val status = if (rawStatus in setOf("todo", "in_progress", "done", "cancelled")) rawStatus else "todo"
+                val prio = payloadOf(ch.payloadString(), "priority").takeIf { it in setOf("low", "medium", "high", "critical") } ?: "medium"
+                execSQL("INSERT OR REPLACE INTO \"${entityTable(ch.entity)}\" (id, user_id, title, status, priority, created_at, updated_at, version) VALUES (?1,?2,?3,?4,?5,?6,?6,?7)", arrayOf(ch.entityId, user, payloadOf(ch.payloadString(), "title"), status, prio, ts, ch.version))
             }
-            execSQL("INSERT INTO \"SyncQueue\" (user_id, entity, action, entity_id, client_uuid, payload_json, version, ts, retry_count, next_retry_at, status, direction) VALUES (?1,?2,'upsert',?3,?4,?5,?6,?7,0,?7,'acknowledged','to_phone')", arrayOf(user, ch.entity, ch.entityId, ch.clientUuid, ch.payload ?: "{}", ch.version, ch.ts))
+            try {
+                execSQL("INSERT INTO \"SyncQueue\" (user_id, entity, action, entity_id, client_uuid, payload_json, version, ts, retry_count, next_retry_at, status, direction) VALUES (?1,?2,'upsert',?3,?4,?5,?6,?7,0,?7,'acknowledged','to_phone')", arrayOf(user, ch.entity, ch.entityId, ch.clientUuid, ch.payloadString() ?: "{}", ch.version, ch.ts))
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                // Идемпотентность: тот же client_uuid уже в очереди (например nil-UUID
+                // от повторного push) — не падаем, просто подтверждаем как в Rust.
+                android.util.Log.d("TaskTrekSync", "duplicate client_uuid acknowledged: ${ch.clientUuid}")
+            }
             if (ch.ts > latestTs) latestTs = ch.ts
             ack.add(ch.clientUuid)
         }

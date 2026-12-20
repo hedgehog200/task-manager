@@ -49,10 +49,18 @@ data class PushChange(
     @SerialName("entity_id") val entityId: String,
     val action: String,                 // "upsert"/"delete"
     val version: Long,
-    val payload: String? = null,
+    // И объект (Rust шлёт serde_json::Value), и строка (старый формат) — оба валидны.
+    val payload: kotlinx.serialization.json.JsonElement? = null,
     @SerialName("client_uuid") val clientUuid: String = "",
     val ts: Long = 0,
-)
+) {
+    /** serialize payload to a compact JSON string for SQLite (both wire formats). */
+    fun payloadString(): String? = when (payload) {
+        null -> null
+        is kotlinx.serialization.json.JsonPrimitive -> (payload as kotlinx.serialization.json.JsonPrimitive).content
+        else -> payload.toString()
+    }
+}
 
 @Serializable
 data class PushRequest(

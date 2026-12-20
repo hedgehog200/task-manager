@@ -211,18 +211,19 @@ object AppState {
     }
 
     // AZS: основная строка + SyncQueue — в одной транзакции.
-    fun addTask(title: String, projectId: String? = null) {
+    fun addTask(title: String, projectId: String? = null, priority: String = "medium") {
         val db = truth ?: return
         val s = scope ?: return
         s.launch {
             val id = UUID.randomUUID().toString()
             val ts = System.currentTimeMillis()
+            val prio = if (priority in setOf("low", "medium", "high", "critical")) priority else "medium"
             val payload = JSONObject().put("id", id).put("user_id", "guest").put("title", title)
-                .put("status", "todo").put("priority", "medium")
+                .put("status", "todo").put("priority", prio)
                 .put("project_id", projectId ?: JSONObject.NULL)
                 .put("created_at", ts).put("updated_at", ts).put("version", 1).toString()
             db.transaction {
-                db.execSQL("INSERT OR REPLACE INTO \"Task\" (id,user_id,title,status,priority,project_id,created_at,updated_at,version) VALUES (?1,'guest',?2,'todo','medium',?3,?4,?4,1)", arrayOf(id, title, projectId, ts))
+                db.execSQL("INSERT OR REPLACE INTO \"Task\" (id,user_id,title,status,priority,project_id,created_at,updated_at,version) VALUES (?1,'guest',?2,'todo',?3,?4,?5,?5,1)", arrayOf(id, title, prio, projectId, ts))
                 db.execSQL("INSERT INTO \"SyncQueue\" (user_id,entity,action,entity_id,client_uuid,payload_json,version,ts,retry_count,next_retry_at,status,direction) VALUES ('guest','task','upsert',?1,?2,?3,1,?4,0,?4,'pending','to_phone')", arrayOf(id, UUID.randomUUID().toString(), payload, ts))
             }
             refreshTasks()
@@ -589,6 +590,8 @@ fun TasktrekApp() {
     var showScanner by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }
     var newTitle by remember { mutableStateOf("") }
+    var newPriority by remember { mutableStateOf("medium") }
+    var newProjectId by remember { mutableStateOf<String?>(null) }
     var newProject by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -666,9 +669,11 @@ fun TasktrekApp() {
                     )
                 } else when (tab) {
                     0 -> BoardScreen("Сегодня", "Задачи на сегодня и просроченные", newTitle,
-                        { newTitle = it }, { if (it.isNotBlank()) { AppState.addTask(it.trim()); newTitle = "" } }, query, { query = it })
+                        { newTitle = it }, { if (it.isNotBlank()) { AppState.addTask(it.trim(), newProjectId, newPriority); newTitle = "" } }, query, { query = it },
+                        newPriority, { p -> newPriority = p }, newProjectId, { p -> newProjectId = p }, AppState.projects)
                     1 -> BoardScreen("Все задачи", "${AppState.tasks.size} задач в кэше", newTitle,
-                        { newTitle = it }, { if (it.isNotBlank()) { AppState.addTask(it.trim()); newTitle = "" } }, query, { query = it })
+                        { newTitle = it }, { if (it.isNotBlank()) { AppState.addTask(it.trim(), newProjectId, newPriority); newTitle = "" } }, query, { query = it },
+                        newPriority, { p -> newPriority = p }, newProjectId, { p -> newProjectId = p }, AppState.projects)
                     2 -> SearchScreen(query, { query = it })
                     3 -> ProjectsScreen(newProject, { newProject = it },
                         { if (it.isNotBlank()) { AppState.addProject(it.trim()); newProject = "" } },
@@ -726,6 +731,9 @@ private fun ScannerScreen(onClose: () -> Unit, onResult: (String) -> Unit) {
 private fun BoardScreen(
     title: String, subtitle: String, newTitle: String, onTitle: (String) -> Unit,
     onAdd: (String) -> Unit, query: String, onQuery: (String) -> Unit,
+    priority: String, onPriority: (String) -> Unit,
+    projectId: String?, onProject: (String?) -> Unit,
+    projects: List<ProjectCompact>,
 ) {
     val q = query.trim()
     val rows = AppState.tasks.filter { q.isBlank() || it.title.contains(q, ignoreCase = true) }
@@ -738,6 +746,26 @@ private fun BoardScreen(
             Text(subtitle, color = TrekDim, fontSize = 12.sp)
             Spacer(Modifier.height(16.dp))
             TrekTextField("Новая задача…", newTitle, onTitle, onAdd)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val prios = listOf("low", "medium", "high", "critical")
+                val labels = mapOf("low" to "Низкий", "medium" to "Средний", "high" to "Высокий", "critical" to "Критичный")
+                Button(onClick = { onPriority(prios[(prios.indexOf(priority) + 1) % prios.size]) },
+                    colors = ButtonDefaults.buttonColors(containerColor = TrekElev),
+                    shape = RoundedCornerShape(10.dp)) {
+                    Text("★ ${labels[priority] ?: priority}", color = TrekText, fontSize = 12.sp)
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = {
+                    val ids = listOf<String?>(null) + projects.map { it.id }
+                    val cur = ids.indexOf(projectId)
+                    onProject(ids[(cur + 1) % ids.size])
+                }, colors = ButtonDefaults.buttonColors(containerColor = TrekElev),
+                    shape = RoundedCornerShape(10.dp)) {
+                    val pname = projects.find { it.id == projectId }?.name ?: "Без проекта"
+                    Text("📁 $pname", color = TrekText, fontSize = 12.sp)
+                }
+            }
             Spacer(Modifier.height(20.dp))
             SectionHeader("НЕ НАЧАТО", TrekPurple, active.size)
             Spacer(Modifier.height(8.dp))

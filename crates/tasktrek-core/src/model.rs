@@ -58,24 +58,9 @@ pub struct SyncChange {
     pub entity_id: Uuid,
     pub action: Action,
     pub version: i64,
-    #[serde(deserialize_with = "deserialize_payload")]
     pub payload: serde_json::Value,
     pub client_uuid: Uuid,
     pub ts: i64,
-}
-
-/// kotlinx сериализует строковое поле payload как JSON-строку (`"{\"...\"}"`),
-/// Rust-эталон — как объект. Принимаем оба вида, чтобы телефон и ПК понимали друг друга.
-fn deserialize_payload<'de, D>(d: D) -> Result<serde_json::Value, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let v = serde_json::Value::deserialize(d)?;
-    match v {
-        serde_json::Value::String(s) => serde_json::from_str(&s)
-            .map_err(serde::de::Error::custom),
-        other => Ok(other),
-    }
 }
 
 /// Запрос ПК → телефон: `POST /api/sync/push`.
