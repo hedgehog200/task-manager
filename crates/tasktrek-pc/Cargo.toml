@@ -1,0 +1,26 @@
+[package]
+name = "tasktrek-pc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+description = "TaskTrek ПК (Windows): iced (Elm-архитектура, нативный рендер) + rusqlite cache + reqwest sync."
+
+[[bin]]
+name = "tasktrek-pc"
+path = "src/main.rs"
+
+[dependencies]
+tasktrek-core = { path = "../tasktrek-core" }
+iced = { version = "0.14", features = ["tokio", "qr_code", "image"] }
+reqwest = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+rusqlite = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+rfd = "0.15"
+tracing-subscriber = "0.3"
+qrcode = "0.14"

@@ -1,0 +1,21 @@
+[package]
+name = "tasktrek-srv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+description = "TaskTrek сервер роли A (host, Windows): та же БД-истина (in-memory core), те же 7 маршрутов и JSON-контракт, что телефон-Kotlin. ПК-демо без Android/NDK. Синхронный std::net — без axum/tokio."
+
+[[bin]]
+name = "tasktrek-srv"
+path = "src/main.rs"
+
+[dependencies]
+tasktrek-core = { path = "../tasktrek-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+tracing = "0.1"
+tracing-subscriber = "0.3"

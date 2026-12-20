@@ -1,0 +1,46 @@
+# Сборки и артефакты
+target/
+**/target/
+*.exe
+*.apk
+*.aab
+*.pdb
+*.dll
+*.so
+*.lib
+*.obj
+*.o
+
+# Gradle / Android
+.gradle/
+.kotlin/
+android-app/.gradle/
+android-app/.kotlin/
+android-app/app/build/
+android-app/build/
+local.properties
+**/local.properties
+android-app/captures/
+*.iml
+
+# Lua/прочее локальное
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Локальные БД и токены
+*.db
+*.db-shm
+*.db-wal
+*token*.txt
+!crates/tasktrek-core/src/**/token.rs
+
+# Временные файлы
+*.log
+*.tmp
+*.part
+.repro_delete_*
+repro_delete_*.db
+
+# Скрипты сборки инсталлятора оставляем (это исходники)

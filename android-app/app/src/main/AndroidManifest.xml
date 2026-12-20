@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TaskTrek телефон (Kotlin/Compose). NDK НЕ нужен: чистый Kotlin + Compose + Room + Ktor.
+     INTERNET/MULTICAST — роль A (сервер :8080 в LAN + mDNS), как в Rust-манифесте (ТЗ §3.4/3.5).
+     Foreground Service dataSync — этап 3.2 (держит сервер живым), как было в Rust-версии. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.tasktrek.phone"
+    android:versionCode="1"
+    android:versionName="0.1.0">
+
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <application
+        android:label="TaskTrek"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:hasCode="true"
+        android:usesCleartextTraffic="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <activity
+            android:name="com.tasktrek.phone.MainActivity"
+            android:exported="true"
+            android:label="TaskTrek"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tasktrek" android:host="sync" />
+            </intent-filter>
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <service
+            android:name="com.tasktrek.phone.ForegroundSyncService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync">
+        </service>
+
+        <!-- Сервис напоминаний: работает в foreground только при показе уведомления -->
+        <service
+            android:name="com.tasktrek.phone.service.ReminderService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Приемник для точного будильника -->
+        <receiver
+            android:name="com.tasktrek.phone.service.ReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="TASKTREK_REMINDER_TRIGGER" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
