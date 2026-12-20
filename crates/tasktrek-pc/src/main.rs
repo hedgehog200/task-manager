@@ -4,6 +4,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod backend;
+mod discover;
 #[cfg(test)]
 mod repro_delete;
 
@@ -282,8 +283,11 @@ fn boot() -> (App, Task<Message>) {
         let _ = std::fs::create_dir_all(parent);
     }
     let detected_ip = lan_ip().unwrap_or_else(|| "127.0.0.1".into());
-    let pc_url = std::env::var("TASKTREK_PC_URL")
-        .unwrap_or_else(|_| format!("http://{detected_ip}:8080"));
+    let pc_url = std::env::var("TASKTREK_PC_URL").unwrap_or_else(|_| {
+        // По умолчанию — найденный в LAN сервер телефона (name=tasktrek-phone).
+        // Фолбэк на адрес ПК нужен только чтобы поле не было пустым (демо-режим).
+        discover::discover_phone(1200).unwrap_or_else(|| format!("http://{detected_ip}:8080"))
+    });
     // QR ведёт на хост-сервер ПК (tasktrek-srv), чтобы телефон подключился сразу после сканирования.
     let qr_url = std::env::var("TASKTREK_QR_URL")
         .unwrap_or_else(|_| format!("http://{detected_ip}:8080"));
