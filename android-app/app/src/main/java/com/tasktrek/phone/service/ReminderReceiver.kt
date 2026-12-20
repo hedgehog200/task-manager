@@ -62,7 +62,7 @@ class ReminderReceiver : BroadcastReceiver() {
         }
 
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body.ifBlank { "Напоминание по задаче" })
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -86,7 +86,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
             val bubbleMetadata = NotificationCompat.BubbleMetadata.Builder(
                 bubblePendingIntent,
-                IconCompat.createWithResource(context, R.mipmap.ic_launcher)
+                IconCompat.createWithResource(context, R.drawable.ic_notification)
             )
                 .setDesiredHeight(600)
                 .setSuppressNotification(true)

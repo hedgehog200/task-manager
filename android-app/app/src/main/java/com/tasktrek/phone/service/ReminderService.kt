@@ -40,7 +40,7 @@ class ReminderService : Service() {
 
     private fun showReminderNotification(reminderId: String) {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Напоминание")
             .setContentText("Время выполнения задачи")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -67,7 +67,7 @@ class ReminderService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .build()
     }

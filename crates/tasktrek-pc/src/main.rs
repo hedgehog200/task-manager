@@ -251,11 +251,29 @@ fn srv_token() -> String {
     t
 }
 
-/// Локальный IP в LAN (без внешних зависимостей): UDP-connect не шлёт пакеты.
+/// Локальный IP в LAN. UDP-connect к 8.8.8.8 не шлёт пакеты, но на машине с VPN/
+/// эмулятором/WSL он может выбрать виртуальный адаптер (10.x / 172.22.x) — тогда
+/// QR окажется недоступен с телефона в обычном Wi-Fi. Поэтому предпочитаем 192.168.*.
 fn lan_ip() -> Option<String> {
-    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    s.connect("8.8.8.8:80").ok()?;
-    s.local_addr().ok().map(|a| a.ip().to_string())
+    let default = std::net::UdpSocket::bind("0.0.0.0:0")
+        .ok()
+        .and_then(|s| s.connect("8.8.8.8:80").ok().map(|_| s))
+        .and_then(|s| s.local_addr().ok())
+        .map(|a| a.ip().to_string());
+    if let Some(ip) = default.as_ref().filter(|ip| ip.starts_with("192.168.")) {
+        return Some(ip.clone());
+    }
+    // Windows: ищем первый адрес 192.168.* среди реальных адаптеров.
+    if let Ok(out) = std::process::Command::new("ipconfig").output() {
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let val = line.rsplit(':').next().unwrap_or("").trim();
+            if val.starts_with("192.168.") && val.parse::<std::net::Ipv4Addr>().is_ok() {
+                return Some(val.to_string());
+            }
+        }
+    }
+    default
 }
 
 fn boot() -> (App, Task<Message>) {

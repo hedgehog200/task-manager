@@ -479,7 +479,7 @@ private fun showReminderNotification(context: Context, text: String) {
         )
     }
     val notification = Notification.Builder(context, REMINDER_CHANNEL)
-        .setSmallIcon(R.mipmap.ic_launcher)
+        .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle("TaskTrek · напоминание")
         .setContentText(text)
         .setAutoCancel(true)
