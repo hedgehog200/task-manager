@@ -68,8 +68,15 @@ fun startPhoneSyncServer(truthDb: SQLiteDatabase, port: Int = 8080, tokenProvide
             }
         }
     }
-    server.start(wait = false)
-    return object : Closeable { override fun close() { server.stop(0, 500) } }
+    // При быстром перезапуске предыдущий сервер может ещё держать :8080 —
+    // не роняем приложение, просто работаем без собственного сервера (он уже жив).
+    try {
+        server.start(wait = false)
+        return object : Closeable { override fun close() { server.stop(0, 500) } }
+    } catch (e: Exception) {
+        android.util.Log.w("TaskTrekServer", "не удалось поднять :8080: ${e::class.simpleName}: ${e.message}")
+        return object : Closeable { override fun close() {} }
+    }
 }
 
 private fun auth(token: String?, expected: String) = token != null && token == expected

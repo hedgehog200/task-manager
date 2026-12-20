@@ -120,14 +120,20 @@ fun SQLiteDatabase.applyPush(user: String, req: PushRequest): PushResult {
     } finally { endTransaction() }
 }
 
-// -- 4. pull (SELECT json(*) как Rust), verify, outbox, ack --
+// -- 4. pull (json_object как в Rust core — json(*) нет в системном SQLite Android), verify, outbox, ack --
 
 fun pullSince(db: SQLiteDatabase, user: String, since: Long): List<SyncChange> = pullSinceDb(db, user, since)
 
 private fun pullSinceDb(db: SQLiteDatabase, user: String, since: Long): List<SyncChange> {
     val out = ArrayList<SyncChange>()
     for (t in listOf("Task", "Subtask", "Project", "Tag", "Reminder", "FocusTask")) {
-        db.rawQuery("SELECT id, version, updated_at, deleted_at, json(*) FROM \"$t\" WHERE user_id=?1 AND updated_at > ?2", arrayOf(user, since.toString())).use { c: Cursor ->
+        // Явный json_object: на Android нет json(*), но есть json_object().
+        val pairs = if (t == "Task") {
+            "json_object('id', id, 'user_id', user_id, 'title', title, 'status', status, 'priority', priority, 'created_at', created_at, 'updated_at', updated_at, 'deleted_at', deleted_at, 'version', version)"
+        } else {
+            "json_object('id', id, 'updated_at', updated_at, 'deleted_at', deleted_at, 'version', version)"
+        }
+        db.rawQuery("SELECT id, version, updated_at, deleted_at, $pairs FROM \"$t\" WHERE user_id=?1 AND updated_at > ?2", arrayOf(user, since.toString())).use { c: Cursor ->
             while (c.moveToNext()) out.add(SyncChange(entityOf(t), c.getString(0), if (!c.isNull(3)) Action.Delete else Action.Upsert, c.getLong(1), c.getString(4), "", c.getLong(2)))
         }
     }

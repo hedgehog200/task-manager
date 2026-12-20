@@ -44,14 +44,28 @@ fn srv_token() -> &'static str {
     })
 }
 
-/// LAN-адрес ПК без внешних зависимостей (UDP-connect не отправляет пакеты).
+/// LAN-адрес ПК. UDP-connect к 8.8.8.8 не шлёт пакеты, но при VPN/эмуляторе/WSL
+/// может выбрать виртуальный адаптер (10.x / 172.22.x) — телефон тогда не сможет
+/// подключиться. Предпочитаем реальный 192.168.*, как и в tasktrek-pc.
 fn lan_ip() -> String {
-    UdpSocket::bind("0.0.0.0:0")
-        .and_then(|s| s.connect("8.8.8.8:80").map(|_| s))
+    let default = UdpSocket::bind("0.0.0.0:0")
         .ok()
+        .and_then(|s| s.connect("8.8.8.8:80").ok().map(|_| s))
         .and_then(|s| s.local_addr().ok())
-        .map(|a| a.ip().to_string())
-        .unwrap_or_else(|| "127.0.0.1".into())
+        .map(|a| a.ip().to_string());
+    if let Some(ip) = default.as_ref().filter(|ip| ip.starts_with("192.168.")) {
+        return ip.clone();
+    }
+    if let Ok(out) = std::process::Command::new("ipconfig").output() {
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let val = line.rsplit(':').next().unwrap_or("").trim();
+            if val.starts_with("192.168.") && val.parse::<std::net::Ipv4Addr>().is_ok() {
+                return val.to_string();
+            }
+        }
+    }
+    default.unwrap_or_else(|| "127.0.0.1".into())
 }
 use tasktrek_core::{migrate::{migrate, open_inmem}, Connection};
 use tasktrek_core::sync::{apply_push, pull_changes, verify_integrity};

@@ -375,11 +375,10 @@ pub fn mark_outbox_acknowledged(
     let ph: Vec<String> = (1..=client_uuids.len()).map(|i| format!("?{i}")).collect();
     sql.push_str(&ph.join(", "));
     sql.push(')');
-    let mut stmt = tx.prepare(&sql)?;
-    for (i, u) in client_uuids.iter().enumerate() {
-        stmt.execute(params![u.to_string()])?;
-        let _ = i;
-    }
+    // Один execute со всеми UUID: SQL имеет N плейсхолдеров, поэтому и параметров
+    // должно быть N. Вызов execute с одним параметром давал "Got 1, needed N".
+    let vals: Vec<String> = client_uuids.iter().map(|u| u.to_string()).collect();
+    tx.execute(&sql, rusqlite::params_from_iter(vals))?;
     Ok(())
 }
 

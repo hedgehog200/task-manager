@@ -75,7 +75,9 @@ object PcDiscovery {
         val name = o.optString("name", "")
         if (!name.startsWith("tasktrek", ignoreCase = true)) null
         else PcSession(
-            url = o.optString("url", "http://$host:8080"),
+            // Всегда используем хост, который реально ответил: сервер может
+            // рекламировать виртуальный адаптер (VPN/эмулятор), недоступный телефону.
+            url = "http://$host:${o.optInt("port", 8080)}",
             session = o.optString("session", ""),
             token = o.optString("token", ""),
             name = name,

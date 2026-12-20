@@ -281,13 +281,12 @@ fn boot() -> (App, Task<Message>) {
     if let Some(parent) = cache_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    let detected_ip = lan_ip().unwrap_or_else(|| "127.0.0.1".into());
     let pc_url = std::env::var("TASKTREK_PC_URL")
-        .unwrap_or_else(|_| "http://192.168.1.5:8080".into());
+        .unwrap_or_else(|_| format!("http://{detected_ip}:8080"));
     // QR ведёт на хост-сервер ПК (tasktrek-srv), чтобы телефон подключился сразу после сканирования.
-    let qr_url = std::env::var("TASKTREK_QR_URL").unwrap_or_else(|_| {
-        let ip = lan_ip().unwrap_or_else(|| "192.168.1.5".into());
-        format!("http://{ip}:8080")
-    });
+    let qr_url = std::env::var("TASKTREK_QR_URL")
+        .unwrap_or_else(|_| format!("http://{detected_ip}:8080"));
     let qr_data = qr_code::Data::new(format!("tasktrek://sync?url={}&token={}", qr_url, srv_token())).ok();
     let db = backend::open(&cache_path);
     let app = App {
@@ -663,7 +662,7 @@ fn view(app: &App) -> E<'_> {
 
     let server = column![
         t("СЕРВЕР ТЕЛЕФОНА", 9.0, MUTED),
-        text_input("http://192.168.1.5:8080", &app.pc_url)
+        text_input("http://192.168.0.103:8080", &app.pc_url)
             .on_input(Message::ServerUrl)
             .style(input_style)
             .padding(9.0)
